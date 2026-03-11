@@ -1,0 +1,82 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:  # 允许手动触发
+
+jobs:
+  build:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v2
+      with:
+        version: 9
+        
+    - name: Install dependencies (Client)
+      run: |
+        cd client
+        npm install
+        
+    - name: Install dependencies (Server)
+      run: |
+        cd server
+        pnpm install
+        
+    - name: Build Frontend
+      run: |
+        cd client
+        set NODE_OPTIONS=--no-warnings
+        npx expo export --platform web
+      shell: cmd
+        
+    - name: Build Backend
+      run: |
+        cd server
+        pnpm run build
+        
+    - name: Copy frontend to server
+      run: |
+        New-Item -ItemType Directory -Force -Path server/public
+        Copy-Item -Path client/dist/* -Destination server/public/ -Recurse -Force
+        
+    - name: Install Electron dependencies
+      run: |
+        cd electron
+        npm install
+        
+    - name: Build Windows EXE
+      run: |
+        cd electron
+        npm run build:win
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        
+    - name: Upload artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: WiFi文件传输-Windows
+        path: dist-electron/*.exe
+        retention-days: 30
+        
+    - name: Create Release
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: dist-electron/*.exe
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
